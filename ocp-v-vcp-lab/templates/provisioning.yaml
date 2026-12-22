@@ -1,0 +1,193 @@
+{{- if .Values.provisioning.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.provisioning.name }}-cloud-init
+type: Opaque
+stringData:
+  userdata: |
+    #cloud-config
+    hostname: {{ .Values.provisioning.name }}
+    user: cloud-user
+    # password: changeme   # only needed for `virtctl console`
+    # chpasswd: { expire: False }
+    ssh_pwauth: false
+    ssh_authorized_keys:
+      - {{ .Values.provisioning.sshAuthorizedKey }}
+
+    # Non-root installer user "kni" with passwordless sudo
+    users:
+      - default
+      - name: kni
+        gecos: OpenShift installer
+        shell: /bin/bash
+        sudo: "ALL=(root) NOPASSWD:ALL"
+        ssh_authorized_keys:
+          - {{ .Values.provisioning.sshAuthorizedKey }}
+
+    rh_subscription:
+      org: {{ .Values.provisioning.subscription.org | quote }}
+      activation-key: {{ .Values.provisioning.subscription.activationKey | quote }}
+      enable-repo:
+        - rhel-10-for-x86_64-baseos-rpms
+        - rhel-10-for-x86_64-appstream-rpms
+
+    package_upgrade: true
+    packages:
+      # Provisioner node, see "Preparing the provisioner node" in the bare metal IPI docs
+      - libvirt
+      - qemu-kvm
+      - virt-install
+      - xorriso          # provides mkisofs
+      - python3-devel
+      - jq
+      - ipmitool
+      - nmstate
+      - firewalld
+      - chrony
+      # Tools
+      - git
+      - qemu-guest-agent
+      - cockpit
+      - cockpit-machines
+      - tmux
+      - vim-enhanced
+      - tcpdump
+      - bash-completion
+
+    write_files:
+      # The NIC is moved into the "baremetal" bridge, do not let cloud-init touch it again.
+      - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+        content: |
+          network: {config: disabled}
+      # Linux bridge "baremetal" with eth0 as port (DHCP), applied with nmstatectl
+      - path: /root/bridge.yaml
+        content: |
+          interfaces:
+            - name: eth0
+              type: ethernet
+              state: up
+              ipv4:
+                enabled: false
+              ipv6:
+                enabled: false
+            - name: baremetal
+              type: linux-bridge
+              state: up
+              ipv4:
+                enabled: true
+                dhcp: true
+              bridge:
+                options:
+                  stp:
+                    enabled: false
+                port:
+                  - name: eth0
+
+    runcmd:
+      # SSH key for the kni user (used for the cluster nodes)
+      - su - kni -c "ssh-keygen -t ed25519 -f /home/kni/.ssh/id_ed25519 -N ''"
+      # libvirt group (group exists only after the package installation)
+      - usermod --append --groups libvirt kni
+      - usermod --append --groups libvirt cloud-user
+      # firewalld with http service
+      - systemctl enable --now firewalld
+      - firewall-cmd --zone=public --add-service=http --permanent
+      - firewall-cmd --zone=public --add-service=cockpit --permanent
+      - firewall-cmd --reload
+      # libvirt modular daemon sockets
+      - [bash, -c, "for drv in qemu interface network nodedev nwfilter secret storage; do systemctl enable --now virt${drv}d{,-ro,-admin}.socket; done"]
+      # libvirt storage pool "default"
+      - virsh pool-info default || virsh pool-define-as --name default --type dir --target /var/lib/libvirt/images
+      - virsh pool-start default || true
+      - virsh pool-autostart default
+      # NTP: the cluster nodes need time synchronization, check with `chronyc sources`
+      - systemctl enable --now chronyd
+      - systemctl enable --now qemu-guest-agent
+      # Cockpit web console on https://<vm-ip>:9090 (socket-activated)
+      - systemctl enable --now cockpit.socket
+      # OpenShift client
+      - curl -sL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable-5.0/openshift-client-linux-amd64-rhel9.tar.gz | tar -xz -C /usr/local/bin oc kubectl
+      - /usr/local/bin/oc completion bash > /etc/bash_completion.d/oc
+      # Last step: network reconfiguration interrupts connectivity for a few seconds
+      - nmstatectl apply /root/bridge.yaml
+      - nmstatectl show > /root/backup-nmstate.yml
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: {{ .Values.provisioning.name }}
+  labels:
+    app: {{ .Values.provisioning.name }}
+    stormshift.coe.muc.redhat.com/roxagent: ""
+spec:
+  runStrategy: Always
+  dataVolumeTemplates:
+    - apiVersion: cdi.kubevirt.io/v1beta1
+      kind: DataVolume
+      metadata:
+        name: {{ .Values.provisioning.name }}
+      spec:
+        sourceRef:
+          kind: DataSource
+          name: rhel10
+          namespace: openshift-virtualization-os-images
+        storage:
+          resources:
+            requests:
+              storage: {{ .Values.provisioning.diskSize }}
+  template:
+    metadata:
+      annotations:
+        vm.kubevirt.io/os: rhel10
+        vm.kubevirt.io/workload: server
+      labels:
+        kubevirt.io/domain: {{ .Values.provisioning.name }}
+    spec:
+      architecture: amd64
+      domain:
+        cpu:
+          cores: 1
+          sockets: {{ .Values.provisioning.sockets }}
+          threads: 1
+          model: Haswell-v4
+          features:
+            # Nested virtualization for the libvirt bootstrap VM
+            - name: vmx
+              policy: require
+        memory:
+          guest: {{ .Values.provisioning.memory }}
+        firmware:
+          bootloader:
+            efi: {}
+        features:
+          acpi: {}
+          smm:
+            enabled: true
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              bridge: {}
+              model: virtio
+          rng: {}
+      networks:
+        - name: default
+          multus:
+            networkName: {{ .Values.provisioning.network }}
+      terminationGracePeriodSeconds: 180
+      volumes:
+        - name: rootdisk
+          dataVolume:
+            name: {{ .Values.provisioning.name }}
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            secretRef:
+              name: {{ .Values.provisioning.name }}-cloud-init
+{{- end }}

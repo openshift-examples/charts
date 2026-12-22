@@ -1,0 +1,92 @@
+{{- range .Values.nodes.list }}
+{{- /* Keep the current runStrategy, Ironic powers the VMs on and off via Redfish */}}
+{{- $existing := lookup "kubevirt.io/v1" "VirtualMachine" $.Release.Namespace .name }}
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: {{ .name }}
+  labels:
+    redfish-enabled: "true"
+    vcp-cluster: {{ $.Values.cluster }}
+    vcp-role: {{ .role }}
+spec:
+  runStrategy: {{ if $existing }}{{ $existing.spec.runStrategy }}{{ else }}Halted{{ end }}
+  dataVolumeTemplates:
+    - metadata:
+        name: {{ .name }}-disk
+      spec:
+        source:
+          blank: {}
+        storage:
+          accessModes:
+            - ReadWriteOnce
+          volumeMode: Block
+          resources:
+            requests:
+              storage: {{ $.Values.nodes.diskSize }}
+          storageClassName: {{ $.Values.nodes.storageClass }}
+  template:
+    metadata:
+      labels:
+        redfish-enabled: "true"
+        vcp-cluster: {{ $.Values.cluster }}
+        vcp-role: {{ .role }}
+    spec:
+      evictionStrategy: None
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  vcp-cluster: {{ $.Values.cluster }}
+                  vcp-role: {{ .role }}
+              topologyKey: kubernetes.io/hostname
+      readinessProbe:
+        guestAgentPing: {}
+        initialDelaySeconds: 120
+        periodSeconds: 20
+        timeoutSeconds: 10
+        failureThreshold: 3
+        successThreshold: 3
+      domain:
+        firmware:
+          bootloader:
+            efi:
+              secureBoot: false
+        rebootPolicy: Terminate
+        cpu:
+          cores: {{ $.Values.nodes.cores }}
+          features:
+            - name: vmx
+              policy: require
+          model: Haswell-v4
+        memory:
+          guest: {{ $.Values.nodes.memory }}
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              macAddress: {{ .macAddress | quote }}
+              bridge: {}
+      networks:
+        - name: default
+          multus:
+            networkName: {{ $.Values.nodes.network }}
+      volumes:
+        - name: rootdisk
+          dataVolume:
+            name: {{ .name }}-disk
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              hostname: {{ .name }}
+              user: core
+{{- end }}

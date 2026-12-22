@@ -1,0 +1,40 @@
+# Cluster name, used as label "vcp-cluster" on all node VMs
+cluster: vcp1
+
+# Control plane and worker VMs (installed by the bare metal IPI installer via Redfish)
+nodes:
+  network: localnet-br-ex-coe
+  storageClass: odf-replica-two-block
+  diskSize: 120Gi
+  cores: 8
+  memory: 16Gi
+  list:
+    - name: control-plane-0
+      role: control-plane
+      macAddress: "0E:C0:EF:20:62:0D"
+    - name: control-plane-1
+      role: control-plane
+      macAddress: "0E:C0:EF:20:62:0E"
+    - name: control-plane-2
+      role: control-plane
+      macAddress: "0E:C0:EF:20:62:0F"
+    - name: worker-0
+      role: worker
+      macAddress: "0E:C0:EF:20:62:10"
+    - name: worker-1
+      role: worker
+      macAddress: "0E:C0:EF:20:62:11"
+
+# Provisioning VM (installer host for bare metal IPI)
+provisioning:
+  enabled: true
+  name: provisioning
+  network: coe-bridge
+  diskSize: 150Gi
+  sockets: 8
+  memory: 16Gi
+  sshAuthorizedKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAOfl+764UFbDkkxpsQYjET7ZAWoVApSf4I64L1KImoc rbohne@redhat.com
+  # Do not commit these, use: helm install ... --set provisioning.subscription.org=... --set provisioning.subscription.activationKey=...
+  subscription:
+    org: ""
+    activationKey: ""

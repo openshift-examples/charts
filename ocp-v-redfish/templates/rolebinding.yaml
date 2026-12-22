@@ -1,0 +1,16 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubevirt-redfish-binding
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubevirt-redfish.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rbac
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubevirt-redfish.clusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: kubevirt-redfish
+    namespace: {{ .Release.Namespace }}
