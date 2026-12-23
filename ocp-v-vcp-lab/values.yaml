@@ -36,7 +36,9 @@ provisioning:
   sockets: 8
   memory: 16Gi
   sshAuthorizedKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAOfl+764UFbDkkxpsQYjET7ZAWoVApSf4I64L1KImoc rbohne@redhat.com
-  # Do not commit these, use: helm install ... --set provisioning.subscription.org=... --set provisioning.subscription.activationKey=...
+  # Do not commit these: store them in the Secret rh-subscription and pass them with
+  # --set-string provisioning.subscription.org=... --set-string provisioning.subscription.activationKey=...
+  # on every install/upgrade, see README.md.
   subscription:
     org: ""
     activationKey: ""
