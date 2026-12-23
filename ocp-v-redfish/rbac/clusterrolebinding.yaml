@@ -1,0 +1,22 @@
+# Prerequisite for createClusterRole=false (install without cluster-admin).
+# Apply as cluster-admin once per user or service account that installs the chart.
+# Example, adjust name and subject:  oc apply -f rbac/clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bind-kubevirt-redfish-role-developer
+  labels:
+    app.kubernetes.io/name: kubevirt-redfish
+    app.kubernetes.io/component: rbac
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bind-kubevirt-redfish-role
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: developer
+  # Service account instead of a user:
+  # - kind: ServiceAccount
+  #   name: agent
+  #   namespace: rbohne-agent

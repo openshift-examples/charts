@@ -1,0 +1,14 @@
+apiVersion: v2
+name: ocp-v-vcp-lab
+description: >-
+  Virtualized control plane lab: provisioning VM (installer host) plus control
+  plane and worker VMs with a Redfish virtual BMC (ocp-v-redfish).
+type: application
+version: 0.1.0
+appVersion: "v5.0"
+sources:
+  - https://github.com/openshift-examples/charts
+annotations:
+  charts.openshift.io/provider: OpenShift Examples
+  charts.openshift.io/name: ocp-v-vcp-lab
+  charts.openshift.io/providerType: community
