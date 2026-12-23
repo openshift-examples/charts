@@ -64,8 +64,9 @@ data:
     firewall-cmd --zone=public --add-service=cockpit --permanent
     firewall-cmd --reload
 
-    # libvirt modular daemon sockets
-    for drv in qemu interface network nodedev nwfilter secret storage; do
+    # libvirt modular daemon sockets. virtproxyd provides /var/run/libvirt/libvirt-sock,
+    # required by openshift-install (not in the docs list of the provisioner node).
+    for drv in qemu interface network nodedev nwfilter secret storage proxy; do
       systemctl enable --now virt${drv}d{,-ro,-admin}.socket
     done
     # libvirt storage pool "default"
