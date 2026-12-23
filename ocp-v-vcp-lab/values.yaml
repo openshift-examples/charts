@@ -35,10 +35,16 @@ provisioning:
   diskSize: 150Gi
   sockets: 8
   memory: 16Gi
+  # SSH public key for cloud-user and kni
   sshAuthorizedKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAOfl+764UFbDkkxpsQYjET7ZAWoVApSf4I64L1KImoc rbohne@redhat.com
-  # Do not commit these: store them in the Secret rh-subscription and pass them with
-  # --set-string provisioning.subscription.org=... --set-string provisioning.subscription.activationKey=...
-  # on every install/upgrade, see README.md.
-  subscription:
-    org: ""
-    activationKey: ""
+  # Additional SSH public keys for the installer user kni (list), for example:
+  #   kniSshAuthorizedKeys:
+  #     - ssh-ed25519 AAAA... user@example.com
+  kniSshAuthorizedKeys: []
+  # Password of cloud-user, for the console only (SSH password login is disabled).
+  # Empty: keep the password of the existing VM or generate a random one (xxxx-xxxx-xxxx).
+  # The VM spec contains it in clear text, the console shows it as "Guest login credentials".
+  password: ""
+  # Prerequisite: Secret with the keys "org" and "activationKey" (Red Hat subscription).
+  # It is attached to the VM as a disk, the VM does not start without it.
+  subscriptionSecret: rh-subscription

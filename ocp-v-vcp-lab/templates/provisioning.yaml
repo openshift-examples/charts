@@ -1,97 +1,114 @@
 {{- if .Values.provisioning.enabled }}
+{{- /*
+Password of cloud-user, shown in the console as "Guest login credentials".
+Order: value provisioning.password, the password of the existing VM (keeps the
+VM spec stable on upgrade), a new random password (format of the RHEL templates).
+*/}}
+{{- $password := .Values.provisioning.password }}
+{{- if not $password }}
+{{- $existing := lookup "kubevirt.io/v1" "VirtualMachine" .Release.Namespace .Values.provisioning.name }}
+{{- if $existing }}
+{{- range $existing.spec.template.spec.volumes }}
+{{- $userData := dig "cloudInitNoCloud" "userData" "" . }}
+{{- if $userData }}
+{{- $password = regexFind "(?m)^password: \\S+" $userData | trimPrefix "password: " }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $password }}
+{{- $password = printf "%s-%s-%s" (randAlphaNum 4 | lower) (randAlphaNum 4 | lower) (randAlphaNum 4 | lower) }}
+{{- end }}
+# Setup script, attached to the VM as disk /dev/disk/by-id/virtio-setup and started by
+# cloud-init. Inline cloud-init userData is limited to 2048 bytes.
 apiVersion: v1
-kind: Secret
+kind: ConfigMap
 metadata:
-  name: {{ .Values.provisioning.name }}-cloud-init
-type: Opaque
-stringData:
-  userdata: |
-    #cloud-config
-    hostname: {{ .Values.provisioning.name }}
-    # password: changeme   # only needed for `virtctl console`
-    # chpasswd: { expire: False }
-    ssh_pwauth: false
-    ssh_authorized_keys:
-      - {{ .Values.provisioning.sshAuthorizedKey }}
+  name: {{ .Values.provisioning.name }}-setup
+data:
+  setup.sh: |
+    #!/bin/bash
+    set -x
 
-    # Non-root installer user "kni" with passwordless sudo
-    users:
-      - default
-      - name: kni
-        gecos: OpenShift installer
-        shell: /bin/bash
-        sudo: "ALL=(root) NOPASSWD:ALL"
-        ssh_authorized_keys:
-          - {{ .Values.provisioning.sshAuthorizedKey }}
+    # Register with the credentials from the Secret disk (ISO, one file per key).
+    # Enable only BaseOS and AppStream: an activation key can enable additional
+    # repositories, a single broken repository breaks every dnf command.
+    mkdir -p /mnt/rh-subscription
+    mount -o ro /dev/disk/by-id/virtio-rhsubscription /mnt/rh-subscription
+    set +x
+    subscription-manager register \
+      --org="$(cat /mnt/rh-subscription/org)" \
+      --activationkey="$(cat /mnt/rh-subscription/activationKey)"
+    set -x
+    umount /mnt/rh-subscription
+    subscription-manager repos --disable='*' \
+      --enable=rhel-10-for-x86_64-baseos-rpms \
+      --enable=rhel-10-for-x86_64-appstream-rpms
+    dnf -y upgrade
 
-    write_files:
-      # The NIC is moved into the "baremetal" bridge, do not let cloud-init touch it again.
-      - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
-        content: |
-          network: {config: disabled}
-      # Linux bridge "baremetal" with the VM NIC as port (DHCP), applied with nmstatectl
-      - path: /root/bridge.yaml
-        content: |
-          interfaces:
+    # Provisioner node, see "Preparing the provisioner node" in the bare metal IPI docs.
+    # xorriso provides mkisofs.
+    dnf -y install \
+      libvirt qemu-kvm virt-install xorriso python3-devel jq ipmitool nmstate firewalld chrony \
+      git qemu-guest-agent cockpit cockpit-machines tmux vim-enhanced tcpdump bash-completion
+
+    # SSH key for the kni user (used for the cluster nodes)
+    su - kni -c "ssh-keygen -t ed25519 -f /home/kni/.ssh/id_ed25519 -N ''"
+    # libvirt group (group exists only after the package installation)
+    usermod --append --groups libvirt kni
+    usermod --append --groups libvirt cloud-user
+
+    # firewalld with http and cockpit service
+    systemctl enable --now firewalld
+    firewall-cmd --zone=public --add-service=http --permanent
+    firewall-cmd --zone=public --add-service=cockpit --permanent
+    firewall-cmd --reload
+
+    # libvirt modular daemon sockets
+    for drv in qemu interface network nodedev nwfilter secret storage; do
+      systemctl enable --now virt${drv}d{,-ro,-admin}.socket
+    done
+    # libvirt storage pool "default"
+    virsh pool-info default || virsh pool-define-as --name default --type dir --target /var/lib/libvirt/images
+    virsh pool-start default || true
+    virsh pool-autostart default
+
+    # NTP: the cluster nodes need time synchronization, check with `chronyc sources`
+    systemctl enable --now chronyd
+    systemctl enable --now qemu-guest-agent
+    # Cockpit web console on https://<vm-ip>:9090 (socket-activated)
+    systemctl enable --now cockpit.socket
+
+    # OpenShift client
+    curl -sL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable-5.0/openshift-client-linux-amd64-rhel9.tar.gz \
+      | tar -xz -C /usr/local/bin oc kubectl
+    /usr/local/bin/oc completion bash > /etc/bash_completion.d/oc
+
+    # Last step: Linux bridge "baremetal" with the VM NIC as port (DHCP).
+    # Network reconfiguration interrupts connectivity for a few seconds.
+    nmstatectl apply /mnt/setup/bridge.yaml
+    nmstatectl show > /root/backup-nmstate.yml
+  bridge.yaml: |
+    interfaces:
+      - name: {{ .Values.provisioning.interface }}
+        type: ethernet
+        state: up
+        ipv4:
+          enabled: false
+        ipv6:
+          enabled: false
+      - name: baremetal
+        type: linux-bridge
+        state: up
+        ipv4:
+          enabled: true
+          dhcp: true
+        bridge:
+          options:
+            stp:
+              enabled: false
+          port:
             - name: {{ .Values.provisioning.interface }}
-              type: ethernet
-              state: up
-              ipv4:
-                enabled: false
-              ipv6:
-                enabled: false
-            - name: baremetal
-              type: linux-bridge
-              state: up
-              ipv4:
-                enabled: true
-                dhcp: true
-              bridge:
-                options:
-                  stp:
-                    enabled: false
-                port:
-                  - name: {{ .Values.provisioning.interface }}
-
-    runcmd:
-      # Register and enable only BaseOS and AppStream. An activation key can enable
-      # additional repositories, a single broken repository breaks every dnf command.
-      - subscription-manager register --org={{ .Values.provisioning.subscription.org | quote }} --activationkey={{ .Values.provisioning.subscription.activationKey | quote }}
-      - subscription-manager repos --disable='*' --enable=rhel-10-for-x86_64-baseos-rpms --enable=rhel-10-for-x86_64-appstream-rpms
-      - dnf -y upgrade
-      # Provisioner node, see "Preparing the provisioner node" in the bare metal IPI docs.
-      # xorriso provides mkisofs.
-      - >-
-        dnf -y install
-        libvirt qemu-kvm virt-install xorriso python3-devel jq ipmitool nmstate firewalld chrony
-        git qemu-guest-agent cockpit cockpit-machines tmux vim-enhanced tcpdump bash-completion
-      # SSH key for the kni user (used for the cluster nodes)
-      - su - kni -c "ssh-keygen -t ed25519 -f /home/kni/.ssh/id_ed25519 -N ''"
-      # libvirt group (group exists only after the package installation)
-      - usermod --append --groups libvirt kni
-      - usermod --append --groups libvirt cloud-user
-      # firewalld with http service
-      - systemctl enable --now firewalld
-      - firewall-cmd --zone=public --add-service=http --permanent
-      - firewall-cmd --zone=public --add-service=cockpit --permanent
-      - firewall-cmd --reload
-      # libvirt modular daemon sockets
-      - [bash, -c, "for drv in qemu interface network nodedev nwfilter secret storage; do systemctl enable --now virt${drv}d{,-ro,-admin}.socket; done"]
-      # libvirt storage pool "default"
-      - virsh pool-info default || virsh pool-define-as --name default --type dir --target /var/lib/libvirt/images
-      - virsh pool-start default || true
-      - virsh pool-autostart default
-      # NTP: the cluster nodes need time synchronization, check with `chronyc sources`
-      - systemctl enable --now chronyd
-      - systemctl enable --now qemu-guest-agent
-      # Cockpit web console on https://<vm-ip>:9090 (socket-activated)
-      - systemctl enable --now cockpit.socket
-      # OpenShift client
-      - curl -sL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable-5.0/openshift-client-linux-amd64-rhel9.tar.gz | tar -xz -C /usr/local/bin oc kubectl
-      - /usr/local/bin/oc completion bash > /etc/bash_completion.d/oc
-      # Last step: network reconfiguration interrupts connectivity for a few seconds
-      - nmstatectl apply /root/bridge.yaml
-      - nmstatectl show > /root/backup-nmstate.yml
 ---
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
@@ -152,6 +169,16 @@ spec:
             - name: cloudinitdisk
               disk:
                 bus: virtio
+            # ConfigMap with the setup script: /dev/disk/by-id/virtio-setup
+            - name: setup
+              serial: setup
+              disk:
+                bus: virtio
+            # Secret with the subscription credentials: /dev/disk/by-id/virtio-rhsubscription
+            - name: rh-subscription
+              serial: rhsubscription
+              disk:
+                bus: virtio
           interfaces:
             - name: default
               bridge: {}
@@ -166,8 +193,47 @@ spec:
         - name: rootdisk
           dataVolume:
             name: {{ .Values.provisioning.name }}
+        - name: setup
+          configMap:
+            name: {{ .Values.provisioning.name }}-setup
+        - name: rh-subscription
+          secret:
+            secretName: {{ .Values.provisioning.subscriptionSecret }}
+        # Inline userData (max. 2048 bytes): the console shows user and password as
+        # "Guest login credentials". Everyone with view access to the namespace can
+        # read it, no secrets here.
         - name: cloudinitdisk
           cloudInitNoCloud:
-            secretRef:
-              name: {{ .Values.provisioning.name }}-cloud-init
+            userData: |-
+              #cloud-config
+              user: cloud-user
+              password: {{ $password }}
+              chpasswd: { expire: False }
+              hostname: {{ .Values.provisioning.name }}
+              # The password is for the console only, no SSH password login
+              ssh_pwauth: false
+              ssh_authorized_keys:
+                - {{ .Values.provisioning.sshAuthorizedKey }}
+              # Non-root installer user "kni" with passwordless sudo
+              users:
+                - default
+                - name: kni
+                  gecos: OpenShift installer
+                  shell: /bin/bash
+                  sudo: "ALL=(root) NOPASSWD:ALL"
+                  ssh_authorized_keys:
+                    - {{ .Values.provisioning.sshAuthorizedKey }}
+                    {{- range .Values.provisioning.kniSshAuthorizedKeys }}
+                    - {{ . }}
+                    {{- end }}
+              write_files:
+                # The NIC moves into the bridge "baremetal", cloud-init must not touch it again
+                - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+                  content: |
+                    network: {config: disabled}
+              runcmd:
+                - mkdir -p /mnt/setup
+                - mount -o ro /dev/disk/by-id/virtio-setup /mnt/setup
+                - bash /mnt/setup/setup.sh
+                - umount /mnt/setup
 {{- end }}

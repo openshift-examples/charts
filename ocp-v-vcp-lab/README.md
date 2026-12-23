@@ -13,8 +13,10 @@ VMs for the [virtualized control plane lab](https://examples.openshift.pub/clust
 The namespace needs the network attachment definitions `nodes.network` and
 `provisioning.network`.
 
-Store the subscription credentials of the provisioning VM in a Secret, not in
-the values file. The organization ID and the activation key are shown on the
+Prerequisite for the provisioning VM: a Secret with the subscription
+credentials, name `provisioning.subscriptionSecret` (default `rh-subscription`),
+keys `org` and `activationKey`. The organization ID and the activation key are
+shown on the
 [Activation Keys](https://console.redhat.com/settings/connector/activation-keys)
 page of the Red Hat Hybrid Cloud Console.
 
@@ -23,19 +25,28 @@ oc create secret generic rh-subscription -n rbohne-vcp1 \
   --from-literal=org=<ORG_ID> --from-literal=activationKey=<ACTIVATION_KEY>
 ```
 
-Install the chart and read the credentials from the Secret:
+The Secret is attached to the VM as a disk. Without it, the VM stays in
+`Starting` (virt-launcher pod: `FailedMount ... secret "rh-subscription" not
+found`) and starts as soon as the Secret exists.
+
+Install the chart:
 
 ```bash
 helm repo add openshift-examples https://openshift-examples.github.io/charts/
 helm show values openshift-examples/ocp-v-vcp-lab > lab-values.yaml
-# Adjust lab-values.yaml: cluster, nodes.list (MAC addresses), networks, ssh key
+# Adjust lab-values.yaml: cluster, nodes.list (MAC addresses), networks, ssh keys
 
-ORG=$(oc get secret rh-subscription -n rbohne-vcp1 -o jsonpath='{.data.org}' | base64 -d)
-KEY=$(oc get secret rh-subscription -n rbohne-vcp1 -o jsonpath='{.data.activationKey}' | base64 -d)
 helm upgrade --install vcp1 openshift-examples/ocp-v-vcp-lab \
-  --namespace rbohne-vcp1 -f lab-values.yaml \
-  --set-string provisioning.subscription.org="$ORG" \
-  --set-string provisioning.subscription.activationKey="$KEY"
+  --namespace rbohne-vcp1 -f lab-values.yaml
+```
+
+Password of `cloud-user` (console login only, SSH password login is disabled):
+OpenShift console, VirtualMachine `provisioning`, **Guest login credentials**, or
+
+```bash
+oc get vm provisioning -n rbohne-vcp1 \
+  -o jsonpath='{.spec.template.spec.volumes[?(@.name=="cloudinitdisk")].cloudInitNoCloud.userData}' \
+  | grep '^password:'
 ```
 
 Copy the pull secret to `/home/kni/pull-secret.txt` on the provisioning VM.
@@ -49,16 +60,26 @@ Copy the pull secret to `/home/kni/pull-secret.txt` on the provisioning VM.
   chart keeps the current `runStrategy` of existing VMs (Helm `lookup`). With
   Argo CD, `lookup` does not work, add `ignoreDifferences` for `/spec/runStrategy`.
 * `provisioning.enabled: false` skips the provisioning VM.
-* Subscription: always pass both `--set-string` flags, also on upgrades.
-  Without them the cloud-init Secret gets an empty org and activation key
-  (only relevant for a new provisioning VM, cloud-init runs once per instance).
+* Provisioning VM, cloud-init: the inline userData (shown by the console) contains
+  only user, password, hostname, SSH keys and the users. KubeVirt limits inline
+  userData to 2048 bytes, so the setup script and the bridge configuration are
+  in the ConfigMap `<provisioning.name>-setup`, attached as disk
+  `/dev/disk/by-id/virtio-setup` and run once by cloud-init.
+* `provisioning.kniSshAuthorizedKeys`: additional SSH public keys for the user
+  `kni`, besides `provisioning.sshAuthorizedKey`.
+* Password: `provisioning.password`, otherwise the password of the existing VM
+  (Helm `lookup`), otherwise a random one (`xxxx-xxxx-xxxx`). `lookup` returns
+  nothing with `helm template`, `--dry-run` or Argo CD: there the password
+  changes on every render, set `provisioning.password` or ignore the
+  difference.
+* Subscription: the Secret disk is an ISO with one file per key
+  (`/dev/disk/by-id/virtio-rhsubscription`). The setup script mounts it, runs
+  `subscription-manager register` and unmounts it. The credentials are neither
+  in the Helm values nor in the VM spec. Anyone who can read Secrets in the
+  namespace or log in to the VM as root can read them.
 * cloud-init disables all repositories and enables only
   `rhel-10-for-x86_64-baseos-rpms` and `rhel-10-for-x86_64-appstream-rpms`.
   An activation key can enable additional repositories, and a single broken
   one (e.g. a 404 source repository) breaks every dnf command.
-* The org and activation key are readable by anyone who can read Secrets in
-  the namespace: Helm stores the values in the release Secret
-  `sh.helm.release.v1.<release>.v<revision>`, and the cloud-init Secret
-  `<provisioning.name>-cloud-init` contains them too.
 * Run `sudo subscription-manager unregister` on the provisioning VM before you
   delete it, to avoid stale systems in the subscription inventory.
