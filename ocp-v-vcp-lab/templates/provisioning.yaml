@@ -8,7 +8,6 @@ stringData:
   userdata: |
     #cloud-config
     hostname: {{ .Values.provisioning.name }}
-    user: cloud-user
     # password: changeme   # only needed for `virtctl console`
     # chpasswd: { expire: False }
     ssh_pwauth: false
@@ -25,46 +24,16 @@ stringData:
         ssh_authorized_keys:
           - {{ .Values.provisioning.sshAuthorizedKey }}
 
-    rh_subscription:
-      org: {{ .Values.provisioning.subscription.org | quote }}
-      activation-key: {{ .Values.provisioning.subscription.activationKey | quote }}
-      enable-repo:
-        - rhel-10-for-x86_64-baseos-rpms
-        - rhel-10-for-x86_64-appstream-rpms
-
-    package_upgrade: true
-    packages:
-      # Provisioner node, see "Preparing the provisioner node" in the bare metal IPI docs
-      - libvirt
-      - qemu-kvm
-      - virt-install
-      - xorriso          # provides mkisofs
-      - python3-devel
-      - jq
-      - ipmitool
-      - nmstate
-      - firewalld
-      - chrony
-      # Tools
-      - git
-      - qemu-guest-agent
-      - cockpit
-      - cockpit-machines
-      - tmux
-      - vim-enhanced
-      - tcpdump
-      - bash-completion
-
     write_files:
       # The NIC is moved into the "baremetal" bridge, do not let cloud-init touch it again.
       - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
         content: |
           network: {config: disabled}
-      # Linux bridge "baremetal" with eth0 as port (DHCP), applied with nmstatectl
+      # Linux bridge "baremetal" with the VM NIC as port (DHCP), applied with nmstatectl
       - path: /root/bridge.yaml
         content: |
           interfaces:
-            - name: eth0
+            - name: {{ .Values.provisioning.interface }}
               type: ethernet
               state: up
               ipv4:
@@ -82,9 +51,20 @@ stringData:
                   stp:
                     enabled: false
                 port:
-                  - name: eth0
+                  - name: {{ .Values.provisioning.interface }}
 
     runcmd:
+      # Register and enable only BaseOS and AppStream. An activation key can enable
+      # additional repositories, a single broken repository breaks every dnf command.
+      - subscription-manager register --org={{ .Values.provisioning.subscription.org | quote }} --activationkey={{ .Values.provisioning.subscription.activationKey | quote }}
+      - subscription-manager repos --disable='*' --enable=rhel-10-for-x86_64-baseos-rpms --enable=rhel-10-for-x86_64-appstream-rpms
+      - dnf -y upgrade
+      # Provisioner node, see "Preparing the provisioner node" in the bare metal IPI docs.
+      # xorriso provides mkisofs.
+      - >-
+        dnf -y install
+        libvirt qemu-kvm virt-install xorriso python3-devel jq ipmitool nmstate firewalld chrony
+        git qemu-guest-agent cockpit cockpit-machines tmux vim-enhanced tcpdump bash-completion
       # SSH key for the kni user (used for the cluster nodes)
       - su - kni -c "ssh-keygen -t ed25519 -f /home/kni/.ssh/id_ed25519 -N ''"
       # libvirt group (group exists only after the package installation)

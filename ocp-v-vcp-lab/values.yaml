@@ -30,6 +30,8 @@ provisioning:
   enabled: true
   name: provisioning
   network: coe-bridge
+  # NIC name in the guest, port of the Linux bridge "baremetal" (RHEL 10: enp1s0)
+  interface: enp1s0
   diskSize: 150Gi
   sockets: 8
   memory: 16Gi
