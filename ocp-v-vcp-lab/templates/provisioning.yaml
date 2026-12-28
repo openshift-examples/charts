@@ -139,6 +139,9 @@ spec:
       annotations:
         vm.kubevirt.io/os: rhel10
         vm.kubevirt.io/workload: server
+        {{- if .Values.descheduler.preferNoEviction }}
+        descheduler.alpha.kubernetes.io/prefer-no-eviction: "true"
+        {{- end }}
       labels:
         kubevirt.io/domain: {{ .Values.provisioning.name }}
     spec:

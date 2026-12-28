@@ -1,6 +1,13 @@
 # Cluster name, used as label "vcp-cluster" on all node VMs
 cluster: vcp1
 
+# Exclude all VMs of the chart from the descheduler of the hosting cluster
+# (annotation descheduler.alpha.kubernetes.io/prefer-no-eviction on the VM template).
+# The node VMs have evictionStrategy: None: an eviction deletes the virt-launcher pod
+# and restarts the VM, for example in the middle of an installation.
+descheduler:
+  preferNoEviction: true
+
 # Control plane and worker VMs (installed by the bare metal IPI installer via Redfish)
 nodes:
   # NetworkAttachmentDefinition in the release namespace, connected to the machine network

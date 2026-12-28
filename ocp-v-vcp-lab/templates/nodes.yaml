@@ -28,6 +28,10 @@ spec:
           storageClassName: {{ $.Values.nodes.storageClass }}
   template:
     metadata:
+      {{- if $.Values.descheduler.preferNoEviction }}
+      annotations:
+        descheduler.alpha.kubernetes.io/prefer-no-eviction: "true"
+      {{- end }}
       labels:
         redfish-enabled: "true"
         vcp-cluster: {{ $.Values.cluster }}
