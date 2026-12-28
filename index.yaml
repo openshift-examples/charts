@@ -102,6 +102,23 @@ entries:
       charts.openshift.io/providerType: community
     apiVersion: v2
     appVersion: v5.0
+    created: "2026-12-28T21:05:49.081536696Z"
+    description: 'Virtualized control plane lab: provisioning VM (installer host)
+      plus control plane and worker VMs with a Redfish virtual BMC (ocp-v-redfish).'
+    digest: 78e7c7328a581f4054c0f2055e567329b185784f8a3db083e6a632089da7cd25
+    name: ocp-v-vcp-lab
+    sources:
+    - https://github.com/openshift-examples/charts
+    type: application
+    urls:
+    - https://github.com/openshift-examples/charts/releases/download/ocp-v-vcp-lab-0.1.1/ocp-v-vcp-lab-0.1.1.tgz
+    version: 0.1.1
+  - annotations:
+      charts.openshift.io/name: ocp-v-vcp-lab
+      charts.openshift.io/provider: OpenShift Examples
+      charts.openshift.io/providerType: community
+    apiVersion: v2
+    appVersion: v5.0
     created: "2026-12-28T09:47:04.536479182Z"
     description: 'Virtualized control plane lab: provisioning VM (installer host)
       plus control plane and worker VMs with a Redfish virtual BMC (ocp-v-redfish).'
@@ -150,4 +167,4 @@ entries:
     urls:
     - https://github.com/openshift-examples/charts/releases/download/quake-kube-0.1.2/quake-kube-0.1.2.tgz
     version: 0.1.2
-generated: "2026-12-28T09:47:04.536498187Z"
+generated: "2026-12-28T21:05:49.081554319Z"
