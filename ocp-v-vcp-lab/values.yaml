@@ -3,40 +3,44 @@ cluster: vcp1
 
 # Control plane and worker VMs (installed by the bare metal IPI installer via Redfish)
 nodes:
-  network: localnet-br-ex-coe
+  # NetworkAttachmentDefinition in the release namespace, connected to the machine network
+  network: machine-network
   storageClass: odf-replica-two-block
   diskSize: 120Gi
   cores: 8
   memory: 16Gi
+  # Dummy MAC addresses (locally administered), replace them with the MAC addresses
+  # of your environment, for example the ones reserved in DHCP/DNS
   list:
     - name: control-plane-0
       role: control-plane
-      macAddress: "0E:C0:EF:20:62:0D"
+      macAddress: "02:00:00:00:00:01"
     - name: control-plane-1
       role: control-plane
-      macAddress: "0E:C0:EF:20:62:0E"
+      macAddress: "02:00:00:00:00:02"
     - name: control-plane-2
       role: control-plane
-      macAddress: "0E:C0:EF:20:62:0F"
+      macAddress: "02:00:00:00:00:03"
     - name: worker-0
       role: worker
-      macAddress: "0E:C0:EF:20:62:10"
+      macAddress: "02:00:00:00:00:04"
     - name: worker-1
       role: worker
-      macAddress: "0E:C0:EF:20:62:11"
+      macAddress: "02:00:00:00:00:05"
 
 # Provisioning VM (installer host for bare metal IPI)
 provisioning:
   enabled: true
   name: provisioning
-  network: coe-bridge
+  # NetworkAttachmentDefinition in the release namespace, connected to the machine network
+  network: machine-network
   # NIC name in the guest, port of the Linux bridge "baremetal" (RHEL 10: enp1s0)
   interface: enp1s0
   diskSize: 150Gi
   sockets: 8
   memory: 16Gi
-  # SSH public key for cloud-user and kni
-  sshAuthorizedKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAOfl+764UFbDkkxpsQYjET7ZAWoVApSf4I64L1KImoc rbohne@redhat.com
+  # SSH public key for cloud-user and kni (replace the placeholder)
+  sshAuthorizedKey: ssh-ed25519 AAAA... user@example.com
   # Additional SSH public keys for the installer user kni (list), for example:
   #   kniSshAuthorizedKeys:
   #     - ssh-ed25519 AAAA... user@example.com
