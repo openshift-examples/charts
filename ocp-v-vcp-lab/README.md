@@ -59,6 +59,13 @@ Copy the pull secret to `/home/kni/pull-secret.txt` on the provisioning VM.
 * `runStrategy`: Ironic powers the VMs on and off via Redfish. On upgrade the
   chart keeps the current `runStrategy` of existing VMs (Helm `lookup`). With
   Argo CD, `lookup` does not work, add `ignoreDifferences` for `/spec/runStrategy`.
+* `descheduler.preferNoEviction: true` (default) adds the annotation
+  `descheduler.alpha.kubernetes.io/prefer-no-eviction: "true"` to the template
+  of all VMs. The descheduler of the hosting cluster (for example the profile
+  `KubeVirtRelieveAndMigrate`) then does not evict them. The node VMs have
+  `evictionStrategy: None`, an eviction would restart them, for example in the
+  middle of an installation. On running VMs the annotation takes effect without
+  a restart.
 * `provisioning.enabled: false` skips the provisioning VM.
 * Provisioning VM, cloud-init: the inline userData (shown by the console) contains
   only user, password, hostname, SSH keys and the users. KubeVirt limits inline
