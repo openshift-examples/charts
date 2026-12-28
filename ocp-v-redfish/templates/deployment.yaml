@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubevirt-redfish
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubevirt-redfish.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "kubevirt-redfish.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubevirt-redfish.selectorLabels" . | nindent 8 }}
+      annotations:
+        # Rollout on config/password change
+        kubevirt-redfish/config-checksum: {{ include "kubevirt-redfish.config" . | sha256sum }}
+    spec:
+      serviceAccountName: kubevirt-redfish
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: kubevirt-redfish
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ include "kubevirt-redfish.port" . }}
+              protocol: TCP
+          env:
+            - name: CONFIG_PATH
+              value: /app/config/config.yaml
+            - name: LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /redfish/v1/
+              port: {{ include "kubevirt-redfish.port" . }}
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /redfish/v1/
+              port: {{ include "kubevirt-redfish.port" . }}
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config-volume
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config-volume
+          secret:
+            secretName: kubevirt-redfish-secret
+            items:
+              - key: config.yaml
+                path: config.yaml

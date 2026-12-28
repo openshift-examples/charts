@@ -1,0 +1,6 @@
+kubevirt-redfish for namespace {{ .Release.Namespace }}
+
+Route host:   oc get route redfish -n {{ .Release.Namespace }} -o jsonpath='{.spec.host}'
+Redfish API:  https://<route-host>/redfish/v1/
+BMC address:  redfish-virtualmedia+https://<route-host>/redfish/v1/Systems/{{ .Release.Namespace }}.<vm-name>
+Users:        {{ range .Values.config.authentication.users }}{{ .username }} {{ end }}

@@ -1,0 +1,21 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: redfish
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubevirt-redfish.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  {{- with .Values.routeHost }}
+  host: {{ . }}
+  {{- end }}
+  port:
+    targetPort: http
+  to:
+    kind: Service
+    name: kubevirt-redfish
+    weight: 100
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

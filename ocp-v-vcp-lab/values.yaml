@@ -1,0 +1,54 @@
+# Cluster name, used as label "vcp-cluster" on all node VMs
+cluster: vcp1
+
+# Control plane and worker VMs (installed by the bare metal IPI installer via Redfish)
+nodes:
+  # NetworkAttachmentDefinition in the release namespace, connected to the machine network
+  network: machine-network
+  storageClass: odf-replica-two-block
+  diskSize: 120Gi
+  cores: 8
+  memory: 16Gi
+  # Dummy MAC addresses (locally administered), replace them with the MAC addresses
+  # of your environment, for example the ones reserved in DHCP/DNS
+  list:
+    - name: control-plane-0
+      role: control-plane
+      macAddress: "02:00:00:00:00:01"
+    - name: control-plane-1
+      role: control-plane
+      macAddress: "02:00:00:00:00:02"
+    - name: control-plane-2
+      role: control-plane
+      macAddress: "02:00:00:00:00:03"
+    - name: worker-0
+      role: worker
+      macAddress: "02:00:00:00:00:04"
+    - name: worker-1
+      role: worker
+      macAddress: "02:00:00:00:00:05"
+
+# Provisioning VM (installer host for bare metal IPI)
+provisioning:
+  enabled: true
+  name: provisioning
+  # NetworkAttachmentDefinition in the release namespace, connected to the machine network
+  network: machine-network
+  # NIC name in the guest, port of the Linux bridge "baremetal" (RHEL 10: enp1s0)
+  interface: enp1s0
+  diskSize: 150Gi
+  sockets: 8
+  memory: 16Gi
+  # SSH public key for cloud-user and kni (replace the placeholder)
+  sshAuthorizedKey: ssh-ed25519 AAAA... user@example.com
+  # Additional SSH public keys for the installer user kni (list), for example:
+  #   kniSshAuthorizedKeys:
+  #     - ssh-ed25519 AAAA... user@example.com
+  kniSshAuthorizedKeys: []
+  # Password of cloud-user, for the console only (SSH password login is disabled).
+  # Empty: keep the password of the existing VM or generate a random one (xxxx-xxxx-xxxx).
+  # The VM spec contains it in clear text, the console shows it as "Guest login credentials".
+  password: ""
+  # Prerequisite: Secret with the keys "org" and "activationKey" (Red Hat subscription).
+  # It is attached to the VM as a disk, the VM does not start without it.
+  subscriptionSecret: rh-subscription

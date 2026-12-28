@@ -1,0 +1,16 @@
+apiVersion: v2
+name: ocp-v-redfish
+description: >-
+  kubevirt-redfish (virtual BMC) for the VMs of one namespace, using the
+  OpenShift Virtualization image. Copy of the StormShift chart
+  (https://github.com/stormshift/automation/tree/master/charts/kubevirt-redfish).
+type: application
+version: 0.1.0
+appVersion: "v5.0"
+sources:
+  - https://github.com/openshift-examples/charts
+  - https://github.com/stormshift/automation/tree/master/charts/kubevirt-redfish
+annotations:
+  charts.openshift.io/provider: OpenShift Examples
+  charts.openshift.io/name: ocp-v-redfish
+  charts.openshift.io/providerType: community
